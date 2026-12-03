@@ -1,221 +1,195 @@
-// Grab all DOM elements we need to update
-const statusPill = document.getElementById("statusPill");
+const headerMeta = document.getElementById("headerMeta");
 const searchInput = document.getElementById("searchInput");
-const clearBtn = document.getElementById("clearBtn");
 const kSelect = document.getElementById("kSelect");
-const scaleButtons = document.querySelectorAll(".scale-btn");
-const demoChips = document.querySelectorAll(".chip");
-
-const errorBox = document.getElementById("errorBox");
-const toastBox = document.getElementById("toastBox");
-const suggestionsHeader = document.getElementById("suggestionsHeader");
-const matchSummary = document.getElementById("matchSummary");
+const errorBanner = document.getElementById("errorBanner");
+const matchMeta = document.getElementById("matchMeta");
 const suggestionsList = document.getElementById("suggestionsList");
-const emptyState = document.getElementById("emptyState");
-const telemetrySection = document.getElementById("telemetrySection");
+const emptyPrompt = document.getElementById("emptyPrompt");
 
-// Telemetry fields
-const workSavedPct = document.getElementById("workSavedPct");
-const opsSavedText = document.getElementById("opsSavedText");
-const speedupValue = document.getElementById("speedupValue");
-const totalMatchesValue = document.getElementById("totalMatchesValue");
-const prefixEcho = document.getElementById("prefixEcho");
-
+const workCard = document.getElementById("workCard");
 const linearOps = document.getElementById("linearOps");
 const linearTime = document.getElementById("linearTime");
-const linearBar = document.getElementById("linearBar");
-
-const binaryOps = document.getElementById("binaryOps");
-const binaryTime = document.getElementById("binaryTime");
-const binaryDesc = document.getElementById("binaryDesc");
-const binaryBar = document.getElementById("binaryBar");
-
 const trieOps = document.getElementById("trieOps");
 const trieTime = document.getElementById("trieTime");
-const trieBar = document.getElementById("trieBar");
+const workAvoided = document.getElementById("workAvoided");
+const agreeStatus = document.getElementById("agreeStatus");
+const triePath = document.getElementById("triePath");
 
-// Add Word Form
-const addWordForm = document.getElementById("addWordForm");
-const newWordInput = document.getElementById("newWordInput");
-const newPopInput = document.getElementById("newPopInput");
-const addWordMsg = document.getElementById("addWordMsg");
+const benchmarkBtn = document.getElementById("benchmarkBtn");
+const benchmarkWrap = document.getElementById("benchmarkWrap");
+const benchmarkBody = document.getElementById("benchmarkBody");
 
-// State variables
+const manageWord = document.getElementById("manageWord");
+const managePop = document.getElementById("managePop");
+const addBtn = document.getElementById("addBtn");
+const deleteBtn = document.getElementById("deleteBtn");
+const manageFeedback = document.getElementById("manageFeedback");
+const csvFile = document.getElementById("csvFile");
+const resetBtn = document.getElementById("resetBtn");
+
 let debounceTimer = null;
-let latestRequestId = 0;   // Prevents older slow responses from overwriting newer keystrokes
-let selectedIndex = -1;    // Tracks keyboard ↑ / ↓ highlight
-let currentSuggestions = [];
+let latestReqId = 0;
+let selectedIdx = -1;
+let currentItems = [];
 
-// Helper: format large numbers cleanly (e.g., 333333 -> "333,333")
-function fmt(num) {
-  return Number(num).toLocaleString();
+function fmtNum(n) {
+  return Number(n).toLocaleString();
 }
 
-function showError(msg) {
-  errorBox.textContent = msg;
-  errorBox.classList.remove("hidden");
+// Formats milliseconds cleanly into µs when under 1 ms (e.g., 0.0134 ms -> "13.4 µs")
+function fmtTime(ms) {
+  if (ms < 1) {
+    return `${(ms * 1000).toFixed(1)} µs`;
+  }
+  return `${ms.toFixed(1)} ms`;
 }
 
-function hideError() {
-  errorBox.classList.add("hidden");
+function updateHeader(info) {
+  headerMeta.textContent = `${fmtNum(info.total_words)} words in ${fmtNum(
+    info.node_count
+  )} Trie nodes, built in ${info.build_time_ms} ms`;
 }
 
-function showToast(msg) {
-  toastBox.textContent = msg;
-  toastBox.classList.remove("hidden");
-  setTimeout(() => toastBox.classList.add("hidden"), 2500);
+function showManageMsg(msg, isError = false) {
+  manageFeedback.textContent = msg;
+  manageFeedback.className = `feedback ${isError ? "error" : "success"}`;
 }
 
-// 1. Load initial dictionary size when page opens
-async function loadEngineInfo() {
+// 1. Load initial dictionary info
+async function loadInfo() {
   try {
     const res = await fetch("/api/info");
-    const data = await res.json();
-    statusPill.textContent = `${fmt(data.total_words)} words loaded (${data.build_time_ms} ms)`;
-  } catch (err) {
-    statusPill.textContent = "Server offline";
+    const info = await res.json();
+    updateHeader(info);
+  } catch {
+    headerMeta.textContent = "Server offline — run 'python app.py'";
   }
 }
 
-// 2. Main live search function -> calls GET /api/search?q=...&k=...
+// 2. Live Search
 async function runSearch(rawQuery) {
   const query = rawQuery.trim();
   const k = kSelect.value;
+  selectedIdx = -1;
+  errorBanner.classList.add("hidden");
 
-  hideError();
-  selectedIndex = -1;
-
-  // Handle empty input cleanly without hitting the server
   if (!query) {
-    currentSuggestions = [];
+    currentItems = [];
     suggestionsList.innerHTML = "";
-    suggestionsHeader.classList.add("hidden");
-    telemetrySection.classList.add("hidden");
-    emptyState.textContent =
-      "Type any English prefix above to see ranked suggestions and live work-saved metrics.";
-    emptyState.classList.remove("hidden");
+    matchMeta.classList.add("hidden");
+    workCard.classList.add("hidden");
+    emptyPrompt.textContent =
+      "Start typing above to search suggestions ranked by popularity.";
+    emptyPrompt.classList.remove("hidden");
     return;
   }
 
-  const requestId = ++latestRequestId;
-
+  const reqId = ++latestReqId;
   try {
-    const url = `/api/search?q=${encodeURIComponent(query)}&k=${encodeURIComponent(k)}`;
-    const res = await fetch(url);
+    const res = await fetch(
+      `/api/search?q=${encodeURIComponent(query)}&k=${encodeURIComponent(k)}`
+    );
     const data = await res.json();
+    if (reqId !== latestReqId) return;
 
-    // Ignore outdated responses if the user already typed another letter
-    if (requestId !== latestRequestId) return;
-
-    // Handle HTTP 400 validation errors gracefully
     if (!res.ok) {
-      currentSuggestions = [];
+      currentItems = [];
       suggestionsList.innerHTML = "";
-      suggestionsHeader.classList.add("hidden");
-      telemetrySection.classList.add("hidden");
-      emptyState.classList.add("hidden");
-      showError(data.error || "Invalid input.");
+      matchMeta.classList.add("hidden");
+      workCard.classList.add("hidden");
+      emptyPrompt.classList.add("hidden");
+      errorBanner.textContent = data.error || "Invalid input.";
+      errorBanner.classList.remove("hidden");
       return;
     }
 
-    renderSuggestions(data.query, data.suggestions, data.stats.linear.matched_count);
-    renderTelemetry(data.query, data.stats);
-  } catch (err) {
-    showError("Could not reach Flask server. Make sure 'python app.py' is running.");
+    renderSuggestions(data);
+    renderWorkSaved(data.stats);
+  } catch {
+    errorBanner.textContent = "Could not connect to Flask server.";
+    errorBanner.classList.remove("hidden");
   }
 }
 
-// 3. Render ranked suggestions using safe DOM creation (highlights prefix in bold)
-function renderSuggestions(query, suggestions, totalMatches) {
-  currentSuggestions = suggestions;
+function renderSuggestions(data) {
+  currentItems = data.suggestions;
   suggestionsList.innerHTML = "";
 
-  if (suggestions.length === 0) {
-    suggestionsHeader.classList.add("hidden");
-    emptyState.textContent = `No words found starting with "${query}" — notice below how fast the Trie still stopped!`;
-    emptyState.classList.remove("hidden");
+  if (data.matched_count === 0) {
+    matchMeta.textContent = `0 matching words for "${data.query}"`;
+    matchMeta.classList.remove("hidden");
+    emptyPrompt.classList.add("hidden");
     return;
   }
 
-  emptyState.classList.add("hidden");
-  suggestionsHeader.classList.remove("hidden");
-  matchSummary.textContent = `Showing top ${suggestions.length} of ${fmt(totalMatches)} matches`;
+  emptyPrompt.classList.add("hidden");
+  matchMeta.textContent = `${fmtNum(data.matched_count)} matching words, showing ${fmtNum(
+    data.showing_count
+  )}`;
+  matchMeta.classList.remove("hidden");
 
-  suggestions.forEach((item, idx) => {
+  data.suggestions.forEach((item, idx) => {
     const li = document.createElement("li");
     li.className = "suggestion-item";
-    li.dataset.index = idx;
-
-    const left = document.createElement("div");
-    left.className = "word-left";
-
-    const rank = document.createElement("span");
-    rank.className = "rank-num";
-    rank.textContent = `#${idx + 1}`;
+    li.title = "Click to boost popularity (+20%)";
 
     const wordSpan = document.createElement("span");
-    const boldPrefix = document.createElement("span");
-    boldPrefix.className = "prefix-bold";
-    boldPrefix.textContent = item.word.slice(0, query.length);
+    wordSpan.className = "word-text";
 
-    const restText = document.createTextNode(item.word.slice(query.length));
-    wordSpan.appendChild(boldPrefix);
-    wordSpan.appendChild(restText);
+    const prefixSpan = document.createElement("span");
+    prefixSpan.className = "prefix-hl";
+    prefixSpan.textContent = item.word.slice(0, data.query.length);
 
-    left.appendChild(rank);
-    left.appendChild(wordSpan);
+    wordSpan.appendChild(prefixSpan);
+    wordSpan.appendChild(document.createTextNode(item.word.slice(data.query.length)));
 
-    const right = document.createElement("div");
-    right.className = "word-right";
+    const popSpan = document.createElement("span");
+    popSpan.className = "pop-num";
+    popSpan.textContent = fmtNum(item.freq);
 
-    const score = document.createElement("span");
-    score.className = "pop-score";
-    score.textContent = `pop: ${fmt(item.freq)}`;
-
-    const boostTag = document.createElement("span");
-    boostTag.className = "boost-tag";
-    boostTag.textContent = "+ Boost";
-
-    right.appendChild(score);
-    right.appendChild(boostTag);
-
-    li.appendChild(left);
-    li.appendChild(right);
+    li.appendChild(wordSpan);
+    li.appendChild(popSpan);
 
     li.addEventListener("click", () => boostWord(item.word));
     suggestionsList.appendChild(li);
   });
 }
 
-// 4. Render Live Work-Saved & 3-Engine Comparison Cards
-function renderTelemetry(query, stats) {
-  telemetrySection.classList.remove("hidden");
+function renderWorkSaved(stats) {
+  workCard.classList.remove("hidden");
 
-  workSavedPct.textContent = `${stats.work_saved_pct}%`;
-  opsSavedText.textContent = `${fmt(stats.ops_saved)} word checks avoided`;
-  speedupValue.textContent = stats.speedup > 0 ? `${fmt(stats.speedup)}x` : "Instant";
-  totalMatchesValue.textContent = fmt(stats.linear.matched_count);
-  prefixEcho.textContent = `for prefix "${query}"`;
+  linearOps.textContent = fmtNum(stats.linear_ops);
+  linearTime.textContent = fmtTime(stats.linear_ms);
 
-  // Engine numbers
-  linearOps.textContent = `${fmt(stats.linear.ops)} checks`;
-  linearTime.textContent = `${stats.linear.time_ms} ms`;
+  trieOps.textContent = fmtNum(stats.trie_ops);
+  trieTime.textContent = fmtTime(stats.trie_ms);
 
-  binaryOps.textContent = `${fmt(stats.binary.ops)} checks`;
-  binaryTime.textContent = `${stats.binary.time_ms} ms`;
-  binaryDesc.textContent = `Found range in ${stats.binary.ops} checks, then had to sort ${fmt(stats.binary.matched_count)} matches.`;
+  workAvoided.textContent = `${stats.work_avoided_pct.toFixed(2)}%`;
+  agreeStatus.textContent = stats.both_agree
+    ? "✓ Both methods agree"
+    : "⚠ Results differ";
 
-  trieOps.textContent = `${fmt(stats.trie.ops)} hops`;
-  trieTime.textContent = `${stats.trie.time_ms} ms`;
+  // Render Trie path boxes
+  triePath.innerHTML = "";
+  stats.path.forEach((step) => {
+    const box = document.createElement("div");
+    box.className = `path-node${step.found ? "" : " missing"}`;
 
-  // Visual bar widths relative to the slowest engine time
-  const maxTime = Math.max(stats.linear.time_ms, stats.binary.time_ms, stats.trie.time_ms, 0.0001);
-  linearBar.style.width = `${Math.max((stats.linear.time_ms / maxTime) * 100, 2)}%`;
-  binaryBar.style.width = `${Math.max((stats.binary.time_ms / maxTime) * 100, 2)}%`;
-  trieBar.style.width = `${Math.max((stats.trie.time_ms / maxTime) * 100, 1.5)}%`;
+    const ch = document.createElement("div");
+    ch.className = "path-char";
+    ch.textContent = step.char;
+
+    const count = document.createElement("div");
+    count.className = "path-count";
+    count.textContent = fmtNum(step.count);
+
+    box.appendChild(ch);
+    box.appendChild(count);
+    triePath.appendChild(box);
+  });
 }
 
-// 5. Boost a clicked word's popularity -> POST /api/boost
+// 3. Click suggestion -> boost popularity live
 async function boostWord(word) {
   try {
     const res = await fetch("/api/boost", {
@@ -224,130 +198,179 @@ async function boostWord(word) {
       body: JSON.stringify({ word }),
     });
     const data = await res.json();
-    if (!res.ok) {
-      showError(data.error);
-      return;
+    if (res.ok) {
+      updateHeader(data.info);
+      showManageMsg(`Boosted "${data.word}" to popularity ${fmtNum(data.freq)}.`);
+      runSearch(searchInput.value);
     }
-    showToast(`Boosted "${data.word}"! New popularity: ${fmt(data.new_freq)}`);
-    // Re-run current search immediately so user sees the ranking climb live!
-    runSearch(searchInput.value);
-  } catch (err) {
-    showError("Failed to boost word.");
+  } catch {
+    /* ignore */
   }
 }
 
-// 6. Switch Dataset Size Live -> POST /api/scale
-scaleButtons.forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const size = btn.dataset.size;
-    scaleButtons.forEach((b) => (b.disabled = true));
-    statusPill.textContent = `Rebuilding engines (${size})...`;
-
-    try {
-      const res = await fetch("/api/scale", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ size }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        scaleButtons.forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        statusPill.textContent = `${fmt(data.total_words)} words loaded (${data.build_time_ms} ms)`;
-        if (searchInput.value.trim()) {
-          runSearch(searchInput.value);
-        }
-      }
-    } catch (err) {
-      showError("Failed to change dataset scale.");
-    } finally {
-      scaleButtons.forEach((b) => (b.disabled = false));
-    }
-  });
-});
-
-// 7. Add Custom Word Live -> POST /api/add
-addWordForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  addWordMsg.textContent = "";
-  addWordMsg.classList.remove("err");
-
-  const word = newWordInput.value.trim();
-  const popularity = Number(newPopInput.value);
+// 4. Run Scaling Benchmark
+benchmarkBtn.addEventListener("click", async () => {
+  benchmarkBtn.disabled = true;
+  benchmarkBtn.textContent = "Running benchmark...";
 
   try {
-    const res = await fetch("/api/add", {
+    const res = await fetch("/api/benchmark", { method: "POST" });
+    const data = await res.json();
+
+    benchmarkBody.innerHTML = "";
+    data.rows.forEach((row) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${fmtNum(row.size)}</td>
+        <td class="num">${row.build_ms.toFixed(1)} ms</td>
+        <td class="num">${fmtTime(row.linear_ms)}</td>
+        <td class="num">${fmtTime(row.trie_ms)}</td>
+        <td class="num">${fmtNum(row.speedup)}×</td>
+      `;
+      benchmarkBody.appendChild(tr);
+    });
+    benchmarkWrap.classList.remove("hidden");
+  } catch {
+    showManageMsg("Benchmark failed. Make sure Flask is running.", true);
+  } finally {
+    benchmarkBtn.disabled = false;
+    benchmarkBtn.textContent = "Run benchmark";
+  }
+});
+
+// 5. Add or Update Word
+addBtn.addEventListener("click", async () => {
+  const word = manageWord.value.trim();
+  const popularity = Number(managePop.value);
+
+  try {
+    const res = await fetch("/api/word", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ word, popularity }),
     });
     const data = await res.json();
-
     if (!res.ok) {
-      addWordMsg.textContent = data.error;
-      addWordMsg.classList.add("err");
+      showManageMsg(data.error, true);
       return;
     }
 
-    addWordMsg.textContent = `Added "${data.word}" (popularity: ${fmt(data.new_freq)}). Searching for it now...`;
-    statusPill.textContent = `${fmt(data.total_words)} words loaded`;
-    newWordInput.value = "";
-
-    // Immediately show the newly added word in the search box!
+    updateHeader(data.info);
+    showManageMsg(
+      `${data.action === "added" ? "Added" : "Updated"} "${data.word}" (popularity: ${fmtNum(
+        data.freq
+      )}).`
+    );
+    manageWord.value = "";
     searchInput.value = data.word.slice(0, Math.min(3, data.word.length));
     runSearch(searchInput.value);
-  } catch (err) {
-    addWordMsg.textContent = "Server error while adding word.";
-    addWordMsg.classList.add("err");
+  } catch {
+    showManageMsg("Could not reach server.", true);
   }
 });
 
-// 8. Event Listeners: Live typing (with 60ms debounce), keyboard navigation, chips, clear
+// 6. Delete Word
+deleteBtn.addEventListener("click", async () => {
+  const word = manageWord.value.trim();
+
+  try {
+    const res = await fetch("/api/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ word }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showManageMsg(data.error, true);
+      return;
+    }
+
+    updateHeader(data.info);
+    showManageMsg(`Deleted "${data.word}" from both engines.`);
+    manageWord.value = "";
+    if (searchInput.value.trim()) runSearch(searchInput.value);
+  } catch {
+    showManageMsg("Could not reach server.", true);
+  }
+});
+
+// 7. Upload Custom CSV / TXT List
+csvFile.addEventListener("change", async () => {
+  const file = csvFile.files[0];
+  if (!file) return;
+
+  const formData = new FormData();
+  formData.append("file", file);
+  headerMeta.textContent = `Loading ${file.name}...`;
+
+  try {
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: formData,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showManageMsg(data.error, true);
+      loadInfo();
+      return;
+    }
+
+    updateHeader(data);
+    resetBtn.classList.remove("hidden");
+    showManageMsg(
+      `Loaded ${fmtNum(data.total_words)} words from "${file.name}"${
+        data.skipped > 0 ? ` (${fmtNum(data.skipped)} invalid lines skipped)` : ""
+      }.`
+    );
+    if (searchInput.value.trim()) runSearch(searchInput.value);
+  } catch {
+    showManageMsg("Upload failed.", true);
+    loadInfo();
+  }
+});
+
+// 8. Reset back to default 333K word list
+resetBtn.addEventListener("click", async () => {
+  headerMeta.textContent = "Reloading default 333,333-word list...";
+  const res = await fetch("/api/reset", { method: "POST" });
+  const info = await res.json();
+  updateHeader(info);
+  resetBtn.classList.add("hidden");
+  csvFile.value = "";
+  showManageMsg("Restored default 333,333-word dictionary.");
+  if (searchInput.value.trim()) runSearch(searchInput.value);
+});
+
+// 9. Input & Keyboard Navigation
 searchInput.addEventListener("input", () => {
   clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => runSearch(searchInput.value), 60);
+  debounceTimer = setTimeout(() => runSearch(searchInput.value), 50);
 });
 
 kSelect.addEventListener("change", () => {
   if (searchInput.value.trim()) runSearch(searchInput.value);
 });
 
-clearBtn.addEventListener("click", () => {
-  searchInput.value = "";
-  searchInput.focus();
-  runSearch("");
-});
-
-demoChips.forEach((chip) => {
-  chip.addEventListener("click", () => {
-    searchInput.value = chip.dataset.q;
-    searchInput.focus();
-    runSearch(chip.dataset.q);
-  });
-});
-
-// Keyboard navigation: ArrowDown, ArrowUp, Enter to boost/select
 searchInput.addEventListener("keydown", (e) => {
   const items = suggestionsList.querySelectorAll(".suggestion-item");
-  if (items.length === 0) return;
+  if (!items.length) return;
 
   if (e.key === "ArrowDown") {
     e.preventDefault();
-    selectedIndex = (selectedIndex + 1) % items.length;
+    selectedIdx = (selectedIdx + 1) % items.length;
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
-    selectedIndex = (selectedIndex - 1 + items.length) % items.length;
-  } else if (e.key === "Enter" && selectedIndex >= 0) {
+    selectedIdx = (selectedIdx - 1 + items.length) % items.length;
+  } else if (e.key === "Enter" && selectedIdx >= 0) {
     e.preventDefault();
-    const chosen = currentSuggestions[selectedIndex];
-    if (chosen) boostWord(chosen.word);
+    boostWord(currentItems[selectedIdx].word);
     return;
   } else {
     return;
   }
 
-  items.forEach((el, i) => el.classList.toggle("selected", i === selectedIndex));
+  items.forEach((el, i) => el.classList.toggle("selected", i === selectedIdx));
 });
 
-// Initialize on page load
-loadEngineInfo();
+// Start up
+loadInfo();
