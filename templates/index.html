@@ -8,13 +8,12 @@
 </head>
 <body>
   <main class="page">
-    <!-- Title & Trie Build Summary -->
     <header class="page-header">
       <h1>Autocomplete Engine</h1>
       <p class="header-meta" id="headerMeta">Loading dictionary...</p>
     </header>
 
-    <!-- Card 1: Search Bar & Ranked Suggestions -->
+    <!-- Card 1: Search & Ranked Suggestions -->
     <section class="card">
       <div class="search-row">
         <input
@@ -41,7 +40,7 @@
       </p>
     </section>
 
-    <!-- Card 2: Work Saved & Trie Path Visualizer -->
+    <!-- Card 2: Work Saved & Trie Path -->
     <section id="workCard" class="card hidden">
       <h2 class="card-title">Work saved</h2>
 
@@ -80,8 +79,7 @@
       <h2 class="card-title">Does it stay fast as the list grows?</h2>
       <button id="benchmarkBtn" class="btn btn-primary">Run benchmark</button>
       <p class="bench-note">
-        Average time for a top-5 search. Sizes larger than your list are padded
-        with generated words.
+        Average time for a top-5 search across 10 prefixes as dictionary size grows.
       </p>
 
       <div id="benchmarkWrap" class="table-wrap hidden">
@@ -97,46 +95,6 @@
           </thead>
           <tbody id="benchmarkBody"></tbody>
         </table>
-      </div>
-    </section>
-
-    <!-- Card 4: Manage Words & Upload CSV -->
-    <section class="card">
-      <h2 class="card-title">Manage words</h2>
-
-      <div class="manage-row">
-        <input
-          type="text"
-          id="manageWord"
-          class="text-input word-input"
-          placeholder="Word"
-          autocomplete="off"
-        />
-        <input
-          type="number"
-          id="managePop"
-          class="text-input pop-input"
-          value="100"
-          min="1"
-        />
-        <button id="addBtn" class="btn btn-primary">Add or update</button>
-        <button id="deleteBtn" class="btn btn-outline">Delete</button>
-      </div>
-
-      <div id="manageFeedback" class="feedback hidden"></div>
-
-      <div class="upload-section">
-        <div class="upload-header">
-          <label for="csvFile" class="upload-label">
-            Load your own list (CSV lines: word,popularity)
-          </label>
-          <button id="resetBtn" class="link-btn hidden">
-            Reset to default 333k list
-          </button>
-        </div>
-        <div class="file-box">
-          <input type="file" id="csvFile" accept=".csv,.txt" />
-        </div>
       </div>
     </section>
   </main>
