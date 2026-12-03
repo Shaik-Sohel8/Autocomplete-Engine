@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Autocomplete Engine</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <!-- Top Header & Live Engine Status -->
+    <header class="header">
+      <div>
+        <h1>Autocomplete Engine</h1>
+        <p class="subtitle">
+          Top-K Cached Trie vs. Binary Search vs. Linear Search
+        </p>
+      </div>
+      <div class="status-pill" id="statusPill">
+        Loading dictionary...
+      </div>
+    </header>
+
+    <!-- Dataset Scale Switcher (Live Stress Test for Viva) -->
+    <section class="toolbar card">
+      <div class="toolbar-group">
+        <span class="label">Dataset Scale:</span>
+        <div class="btn-group" id="scaleGroup">
+          <button class="scale-btn" data-size="10k">10K Words</button>
+          <button class="scale-btn" data-size="100k">100K Words</button>
+          <button class="scale-btn active" data-size="all">All 333K Words</button>
+        </div>
+      </div>
+
+      <div class="toolbar-group">
+        <label class="label" for="kSelect">Top Results (K):</label>
+        <select id="kSelect">
+          <option value="5">Top 5</option>
+          <option value="8">Top 8</option>
+          <option value="10" selected>Top 10</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Main Search Box & Suggestions -->
+    <section class="search-section card">
+      <div class="search-bar-wrap">
+        <input
+          type="text"
+          id="searchInput"
+          placeholder="Start typing a prefix (e.g., a, ap, pyth, algo)..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="clearBtn" class="clear-btn" title="Clear search">✕</button>
+      </div>
+
+      <!-- Quick Viva Demo Buttons -->
+      <div class="demo-chips">
+        <span class="chip-label">Quick test:</span>
+        <button class="chip" data-q="a">"a" (worst case)</button>
+        <button class="chip" data-q="ap">"ap"</button>
+        <button class="chip" data-q="pyth">"pyth"</button>
+        <button class="chip" data-q="algo">"algo"</button>
+        <button class="chip" data-q="zzzzx">"zzzzx" (no match)</button>
+        <button class="chip" data-q="123!">"123!" (error test)</button>
+      </div>
+
+      <!-- Error / Feedback Banner -->
+      <div id="errorBox" class="alert alert-error hidden"></div>
+      <div id="toastBox" class="alert alert-success hidden"></div>
+
+      <!-- Live Ranked Suggestions List -->
+      <div class="suggestions-header hidden" id="suggestionsHeader">
+        <span>Ranked Suggestions <small>(click any word to boost its popularity live)</small></span>
+        <span id="matchSummary"></span>
+      </div>
+      <ul id="suggestionsList" class="suggestions-list"></ul>
+      <div id="emptyState" class="empty-state">
+        Type any English prefix above to see ranked suggestions and live work-saved metrics.
+      </div>
+    </section>
+
+    <!-- Live Work Saved & 3-Engine Comparison Dashboard -->
+    <section id="telemetrySection" class="telemetry hidden">
+      <!-- Big Headline Metrics -->
+      <div class="hero-metrics">
+        <div class="metric-card highlight">
+          <span class="metric-label">Work Saved vs. Brute Force</span>
+          <strong class="metric-value" id="workSavedPct">0%</strong>
+          <span class="metric-sub" id="opsSavedText">0 checks avoided</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Speedup (Trie vs. Linear)</span>
+          <strong class="metric-value" id="speedupValue">0x</strong>
+          <span class="metric-sub">Faster on this keystroke</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">Total Matches in Dictionary</span>
+          <strong class="metric-value" id="totalMatchesValue">0</strong>
+          <span class="metric-sub" id="prefixEcho">for prefix ""</span>
+        </div>
+      </div>
+
+      <!-- 3-Engine Side-by-Side Comparison -->
+      <div class="card comparison-card">
+        <h2>How Much Work Was Saved? (3-Engine Live Benchmark)</h2>
+        <p class="comparison-note">
+          Every keystroke runs all 3 engines on the exact same dataset so you can compare operations and latency in real time.
+        </p>
+
+        <div class="engine-grid">
+          <!-- Engine 1: Linear -->
+          <div class="engine-box linear">
+            <div class="engine-top">
+              <span class="badge badge-red">1. Brute Force</span>
+              <span class="complexity">O(N + M log M)</span>
+            </div>
+            <h3>Linear Search</h3>
+            <p class="engine-desc">Scans every single word in the list, then sorts all matches.</p>
+            <div class="engine-nums">
+              <div><small>Operations</small><strong id="linearOps">0</strong></div>
+              <div><small>Time</small><strong id="linearTime">0 ms</strong></div>
+            </div>
+            <div class="bar-label">Time Comparison</div>
+            <div class="bar-track"><div class="bar-fill bar-red" id="linearBar"></div></div>
+          </div>
+
+          <!-- Engine 2: Binary -->
+          <div class="engine-box binary">
+            <div class="engine-top">
+              <span class="badge badge-amber">2. Sem-1 DSA Upgrade</span>
+              <span class="complexity">O(log N + M log M)</span>
+            </div>
+            <h3>Binary Search</h3>
+            <p class="engine-desc" id="binaryDesc">Finds First & Last occurrence fast, then sorts matching range.</p>
+            <div class="engine-nums">
+              <div><small>Operations</small><strong id="binaryOps">0</strong></div>
+              <div><small>Time</small><strong id="binaryTime">0 ms</strong></div>
+            </div>
+            <div class="bar-label">Time Comparison</div>
+            <div class="bar-track"><div class="bar-fill bar-amber" id="binaryBar"></div></div>
+          </div>
+
+          <!-- Engine 3: Cached Trie -->
+          <div class="engine-box trie">
+            <div class="engine-top">
+              <span class="badge badge-green">3. Winning Engine</span>
+              <span class="complexity">O(P)</span>
+            </div>
+            <h3>Top-K Cached Trie</h3>
+            <p class="engine-desc">Walks only the typed letters and reads pre-ranked Top-K cache.</p>
+            <div class="engine-nums">
+              <div><small>Node Hops</small><strong id="trieOps">0</strong></div>
+              <div><small>Time</small><strong id="trieTime">0 ms</strong></div>
+            </div>
+            <div class="bar-label">Time Comparison</div>
+            <div class="bar-track"><div class="bar-fill bar-green" id="trieBar"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Add Custom Word Live (Dynamic Dictionary Update) -->
+    <section class="card add-word-section">
+      <h2>Add Custom Word Live</h2>
+      <p class="comparison-note">
+        Insert a new word (like your name or college) into all 3 engines and test it immediately.
+      </p>
+      <form id="addWordForm" class="add-form">
+        <input type="text" id="newWordInput" placeholder="New word (letters only, e.g., polaris)" required />
+        <input type="number" id="newPopInput" placeholder="Popularity score" value="500000000" min="1" required />
+        <button type="submit" class="primary-btn">Add to Engines</button>
+      </form>
+      <div id="addWordMsg" class="add-msg"></div>
+    </section>
+  </div>
+
+  <script src="/static/script.js"></script>
+</body>
+</html>
